@@ -1,0 +1,173 @@
+{
+  "schema": 1,
+  "name": "code-intel",
+  "version": "0.1.0",
+  "description": "Code search and symbol tools for every repo in a workspace",
+  "license": "MIT",
+  "minKit": "0.3.1",
+  "harnesses": ["claude", "antigravity"],
+  "recommend": {
+    "tool": "npx"
+  },
+  "requires": [
+    {
+      "kind": "config",
+      "key": "tools",
+      "type": "choice",
+      "choices": ["codegraph", "codegraph-and-serena"],
+      "prompt": "Also add Serena? It is GPL software, has tools that edit code, and can run a repo's build files when it opens it. codegraph alone is the safe choice"
+    },
+    {
+      "kind": "tool",
+      "name": "npx",
+      "versionArg": "--version",
+      "min": "9.0.0",
+      "os": ["darwin", "linux"],
+      "help": {
+        "darwin": {
+          "link": "https://nodejs.org/en/download",
+          "command": "brew install node"
+        },
+        "linux": {
+          "link": "https://nodejs.org/en/download"
+        }
+      }
+    },
+    {
+      "kind": "tool",
+      "name": "uvx",
+      "versionArg": "--version",
+      "min": "0.7.0",
+      "help": {
+        "darwin": {
+          "link": "https://docs.astral.sh/uv/getting-started/installation/",
+          "command": "brew install uv"
+        },
+        "linux": {
+          "link": "https://docs.astral.sh/uv/getting-started/installation/",
+          "command": "curl -LsSf https://astral.sh/uv/install.sh | sh"
+        },
+        "win32": {
+          "link": "https://docs.astral.sh/uv/getting-started/installation/",
+          "command": "winget install --id=astral-sh.uv -e"
+        }
+      },
+      "when": {
+        "config": "tools",
+        "is": "codegraph-and-serena"
+      }
+    }
+  ],
+  "contributes": {
+    "pathRules": ["path-rules/symbol-tools.md"],
+    "connectors": [
+      {
+        "name": "codegraph",
+        "type": "stdio",
+        "command": "npx",
+        "args": [
+          "--prefix=/",
+          "-y",
+          "@colbymchenry/codegraph@1.6.7",
+          "serve",
+          "--mcp",
+          "--no-telemetry"
+        ],
+        "env": {
+          "DO_NOT_TRACK": "1",
+          "CODEGRAPH_TELEMETRY": "0",
+          "CODEGRAPH_NO_UPDATE_CHECK": "1",
+          "CODEGRAPH_NO_DOWNLOAD": "1"
+        }
+      },
+      {
+        "name": "serena",
+        "type": "stdio",
+        "command": "uvx",
+        "args": [
+          "--exclude-newer",
+          "2026-10-20T00:00:00Z",
+          "--from",
+          "serena-agent==2.1.0",
+          "-p",
+          "3.13",
+          "serena",
+          "start-mcp-server",
+          "--context",
+          "ide",
+          "--agent-interface",
+          "tools",
+          "--add-mode",
+          "no-memories",
+          "--enable-web-dashboard",
+          "false",
+          "--open-web-dashboard",
+          "false"
+        ],
+        "env": {
+          "SERENA_USAGE_REPORTING": "false"
+        },
+        "when": {
+          "config": "tools",
+          "is": "codegraph-and-serena"
+        },
+        "deny": [
+          "replace_content",
+          "replace_in_files",
+          "replace_symbol_body",
+          "insert_after_symbol",
+          "insert_before_symbol",
+          "rename_symbol",
+          "safe_delete_symbol",
+          "write_memory",
+          "edit_memory",
+          "rename_memory",
+          "delete_memory",
+          "onboarding",
+          "create_text_file",
+          "execute_shell_command",
+          "delete_lines",
+          "replace_lines",
+          "insert_at_line",
+          "serena_repl",
+          "jet_brains_move",
+          "jet_brains_safe_delete",
+          "jet_brains_inline_symbol",
+          "jet_brains_rename",
+          "jet_brains_debug",
+          "remove_project"
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "id": "exclude-indexes",
+        "harness": "claude",
+        "event": "SessionStart",
+        "script": "bin/hook.mjs"
+      }
+    ],
+    "repoWrites": [
+      "<repo>/.serena/",
+      "<repo>/.codegraph/",
+      "<repo>/.git/info/exclude"
+    ],
+    "commands": {
+      "setup": "bin/setup.mjs",
+      "test": "bin/check.mjs"
+    },
+    "roleUses": {
+      "explorer": {
+        "connectors": {
+          "codegraph": ["codegraph_explore"],
+          "serena": [
+            "initial_instructions",
+            "get_symbols_overview",
+            "find_symbol",
+            "find_referencing_symbols"
+          ]
+        }
+      }
+    }
+  }
+}

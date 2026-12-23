@@ -1,0 +1,24 @@
+{
+  "name": "mca-plugin-code-intel",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Code search and symbol tools for every repo in a workspace",
+  "type": "module",
+  "license": "MIT",
+  "author": "ManguitoDeveloper",
+  "engines": {
+    "node": ">=22"
+  },
+  "packageManager": "pnpm@11.9.0",
+  "scripts": {
+    "test": "node --test",
+    "lint": "eslint .",
+    "format:check": "prettier --check .",
+    "validate": "pnpm lint && pnpm format:check && pnpm test"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
+    "prettier": "^3.10.1"
+  }
+}
