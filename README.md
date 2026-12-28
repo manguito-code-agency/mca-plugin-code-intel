@@ -1,3 +1,8 @@
+<picture>
+  <source media="(max-width: 767px)" srcset="docs/banner-phone.webp">
+  <img src="docs/banner.webp" width="100%" alt="mca-plugin-code-intel. Code search and symbol tools for every repo in a workspace.">
+</picture>
+
 # mca-plugin-code-intel
 
 A plugin for [manguito-code-agency](https://github.com/manguito-code-agency/manguito-code-agency) that gives your main session and the kit's `explorer` role a code graph of every repo in a workspace, and symbol tools if you ask for them.
