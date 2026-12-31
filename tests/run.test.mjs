@@ -71,6 +71,23 @@ for (const [name, source, expected] of scripts) {
   });
 }
 
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+  test(`run ends the child and says so on ${signal}`, posix, async (t) => {
+    const pending = run(
+      process.execPath,
+      ["-e", "setInterval(() => {}, 1000)"],
+      {
+        env: {},
+        cwd: temporaryFolder(t),
+        timeoutMs: 20_000,
+      },
+    );
+    process.emit(signal);
+    const { code, stopped } = await pending;
+    assert.deepEqual({ code, stopped }, { code: null, stopped: true });
+  });
+}
+
 test("run caps the output", async (t) => {
   const { output } = await run(
     process.execPath,

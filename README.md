@@ -19,14 +19,14 @@ Neither tool is shipped in this repository. They are downloaded from npm and PyP
 
 ## Choose your tools
 
-The install asks one question, `tools`:
+The install asks one question, `tools`, with `codegraph` marked; enter takes it:
 
 | Value                  | What you get                                                |
 | ---------------------- | ----------------------------------------------------------- |
 | `codegraph`            | CodeGraph only. The safe choice. Its tools only read.       |
 | `codegraph-and-serena` | Serena too. Read [Risks of Serena](#risks-of-serena) first. |
 
-The answer is stored per user, for all your workspaces. To change it:
+The answer is kept for each workspace. To change it:
 
 ```bash
 mca plugin update code-intel --plugin-config code-intel.tools=codegraph-and-serena
@@ -48,7 +48,7 @@ mca plugin add code-intel
 
 `mca` is the kit's installer and is not on your PATH. Run it as `node <engine>/current/bin/mca.mjs`, the line `mca init` prints; by default `<engine>` is `~/Documents/Projects/.manguito-code-agency`.
 
-Needs kit 0.3.1 or newer. The consent screen lists the connectors, the denied tools, what `explorer` may use and what is written in your repos.
+Needs kit 0.3.8 or newer. The consent screen lists the connectors, the denied tools, what `explorer` may use and what is written in your repos. `setup` then starts by itself in your own terminal.
 
 ## Requirements
 
@@ -62,9 +62,9 @@ node .agents/core/bin/mca.mjs plugin code-intel setup
 node .agents/core/bin/mca.mjs plugin code-intel test
 ```
 
-`setup` checks the programs, shows licences and what gets written, lists the repos, adds the exclude lines and indexes each repo. An index that was stopped partway is rebuilt. The first run downloads CodeGraph (about 300 MB unpacked). Indexing takes seconds for a small repo and several minutes for a very large one; each repo is stopped after 30 minutes.
+`setup` checks the programs, shows licences, the download size and what gets written, adds the exclude lines and indexes the repos, one line each. A repo that fails does not stop the others. Ctrl-C or closing the terminal window stops it, and an index that was stopped partway is rebuilt next time. The first run downloads CodeGraph (about 300 MB unpacked). Indexing takes seconds for a small repo and several minutes for a very large one; each repo is stopped after 30 minutes.
 
-`setup` reports an index that is committed in git, but CodeGraph still uses it until you remove it. Whoever wrote such an index controls its answers: remove `.codegraph/` from the repo and run `setup` again. When the git index is version 4, over 64 MiB or unreadable, `setup` says the CodeGraph index could not be checked.
+`setup` skips and reports a repo with any file under `.codegraph/` committed in git, with a link inside `.codegraph/`, or with an index that is not a plain file. CodeGraph itself still uses a committed index until you remove it, and whoever wrote it controls its answers: remove `.codegraph/` from the repo and run `setup` again. When the git index is version 4, over 64 MiB or unreadable, `setup` says the CodeGraph index could not be checked.
 
 `test` checks the pinned versions, that the programs are on `PATH`, the repos and their exclude lines. It starts nothing and changes nothing.
 
@@ -119,7 +119,7 @@ This comes from the tools' own documentation and source at the pinned versions. 
 - Only the workspace and the git folders directly under it are handled. Linked folders and a linked `.git` are skipped.
 - A worktree, a submodule or another `.git` file is skipped for exclude lines, with the reason; a worktree is covered when its main repository is also there. So is an exclude file that is a link, has a second name, is over 1 MiB or cannot be written.
 - A later `!.codegraph/` line in the exclude file, or a rule in the repo's own `.gitignore`, can still show the folder to git.
-- The committed-index check reads the git index of repos with their own `.git/` folder; it does not see an index that reached you another way.
+- The committed-index check reads the git index of repos with their own `.git/` folder; it does not see an index that reached you another way, or one in a repo where you turned on git's split index.
 - `setup` passes no proxy settings or registry tokens to `npx`. Behind a proxy or a private registry, index by hand.
 - Windows: `setup` prints the index command instead of running it, and your harness may need its own wrapper to start an `npx` server.
 

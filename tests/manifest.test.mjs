@@ -5,8 +5,11 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { root } from "./helpers/genericity-patterns.mjs";
 
+const beside = ["..", join("..", "..")].map((up) =>
+  join(root, up, "manguito-code-agency"),
+);
 const kit = resolve(
-  process.env.MCA_KIT_DIR ?? join(root, "..", "..", "manguito-code-agency"),
+  process.env.MCA_KIT_DIR ?? beside.find(existsSync) ?? beside[0],
 );
 const library = join(kit, "payload/core/lib/plugins/manifest.mjs");
 const loaded = existsSync(library)
@@ -25,6 +28,22 @@ test("the kit accepts mca-plugin.json", { skip: reasonToSkip() }, () => {
   const parsed = parseManifest(readFileSync(join(root, "mca-plugin.json")));
   assert.equal(parsed.reason, undefined);
   assert.equal(parsed.ok, true);
+});
+
+test("setup starts by itself and the safe choice is marked", () => {
+  const manifest = JSON.parse(
+    readFileSync(join(root, "mca-plugin.json"), "utf8"),
+  );
+  const [config] = manifest.requires;
+  assert.equal(manifest.afterInstall, "setup");
+  assert.equal(manifest.minKit, "0.3.8");
+  assert.equal(config.default, "codegraph");
+  assert.deepEqual(Object.keys(config.labels), config.choices);
+  assert.match(config.labels["codegraph-and-serena"], /GPL.*downloads/);
+  for (const label of Object.values(config.labels)) {
+    assert.match(label, /300 MB.*index/);
+    assert.ok(label.length <= 80, label);
+  }
 });
 
 test("package.json and mca-plugin.json carry one version", () => {

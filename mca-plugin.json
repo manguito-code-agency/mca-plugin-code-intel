@@ -2,9 +2,10 @@
   "schema": 1,
   "name": "code-intel",
   "version": "0.1.0",
-  "description": "Code search and symbol tools for every repo in a workspace",
+  "description": "Code search and symbol tools for every repo in a workspace; downloads about 300 MB and indexes every repo",
   "license": "MIT",
-  "minKit": "0.3.1",
+  "minKit": "0.3.8",
+  "afterInstall": "setup",
   "harnesses": ["claude", "antigravity"],
   "recommend": {
     "tool": "npx"
@@ -15,7 +16,12 @@
       "key": "tools",
       "type": "choice",
       "choices": ["codegraph", "codegraph-and-serena"],
-      "prompt": "Also add Serena? It is GPL software, has tools that edit code, and can run a repo's build files when it opens it. codegraph alone is the safe choice"
+      "prompt": "Which code tools? Serena is GPL software, has tools that edit code, and can run a repo's build files",
+      "labels": {
+        "codegraph": "CodeGraph only: reads; downloads about 300 MB and indexes every repo",
+        "codegraph-and-serena": "Serena too: GPL; downloads 300 MB, Python, language servers; indexes repos"
+      },
+      "default": "codegraph"
     },
     {
       "kind": "tool",

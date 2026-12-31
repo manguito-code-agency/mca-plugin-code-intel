@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   readdirSync,
   readFileSync,
@@ -50,8 +52,8 @@ async function setup(
 ) {
   const temporary = temporaryFolder(t);
   arrange?.(root);
-  const lines = [];
   const calls = [];
+  let text = "";
   const code = await runSetup({
     env: {
       MCA_WORKSPACE: root,
@@ -62,7 +64,8 @@ async function setup(
     },
     platform,
     temporary,
-    log: (...parts) => lines.push(parts.join(" ")),
+    log: (...parts) => (text += `${parts.join(" ")}\n`),
+    write: (part) => (text += part),
     resolve: (name) => (missing.includes(name) ? null : `/bin/${name}`),
     spawnRun: async (program, args, options) => {
       const step = stepOf(args);
@@ -77,7 +80,7 @@ async function setup(
     },
   });
   const of = (step) => calls.filter((call) => call.step === step);
-  return { code, root, temporary, text: lines.join("\n"), calls, of };
+  return { code, root, temporary, text, calls, of };
 }
 
 const twoRepos = (root) => {
@@ -105,8 +108,8 @@ test("setup indexes each repo that has no index, with the pinned package", async
   assert.equal(options.env.GITHUB_TOKEN, undefined);
   assert.ok(options.cwd.startsWith(run.temporary));
   assert.deepEqual(readdirSync(run.temporary), []);
-  assert.match(run.text, /api: indexed/);
-  assert.match(run.text, /app: already indexed/);
+  assert.match(run.text, /^ {2}api: .*indexing\.\.\. indexed$/m);
+  assert.match(run.text, /^ {2}app: .*already indexed$/m);
   assert.ok(existsSync(join(run.root, "api/.git/info/exclude")));
 });
 
@@ -143,6 +146,63 @@ const indexed = (root) => {
   write(root, "a/.codegraph/codegraph.db");
 };
 
+const ofRepo =
+  (path, content = "") =>
+  (root) => {
+    fakeRepo(root, "a");
+    write(root, `a/${path}`, content);
+  };
+
+const planted = [
+  [
+    "a committed file under .codegraph/ and no index",
+    ofRepo(".git/index", "DIRC\0\0\0\x02.codegraph/config.json\0"),
+    (root) => write(root, "a/.codegraph/config.json", "{}"),
+    /committed in git/,
+  ],
+  [
+    "an index that is a folder",
+    ofRepo(".codegraph/codegraph.db/x"),
+    () => {},
+    /not a plain file/,
+  ],
+  [
+    "an index that is a link",
+    ofRepo(".codegraph/.keep"),
+    (root) =>
+      symlinkSync("../../other", join(root, "a/.codegraph/codegraph.db")),
+    /holds a link/,
+  ],
+  [
+    "a link beside the index",
+    ofRepo(".codegraph/codegraph.db"),
+    (root) =>
+      symlinkSync("../../other", join(root, "a/.codegraph/codegraph.db-wal")),
+    /holds a link/,
+  ],
+];
+
+for (const platform of ["darwin", "win32"]) {
+  for (const [name, first, second, expected] of planted) {
+    test(
+      `setup on ${platform} skips ${name}`,
+      { skip: process.platform === "win32" },
+      async (t) => {
+        const run = await setup(t, {
+          platform,
+          arrange: (root) => {
+            first(root);
+            second(root);
+          },
+        });
+        assert.equal(run.code, 1);
+        assert.match(run.text, expected);
+        assert.equal(run.of("init").length + run.of("index").length, 0);
+      },
+    );
+  }
+}
+
 const states = [
   ["complete", status("complete"), 0, 0],
   ["partial", status("partial"), 1, 0],
@@ -174,6 +234,28 @@ test("setup flags an index that came with the repo", async (t) => {
   assert.equal(run.code, 1);
   assert.match(run.text, /committed in git/);
   assert.equal(run.calls.length, 1);
+});
+
+function nested(root) {
+  const file = "a/packages/web/.codegraph/config.json";
+  const git = (...args) =>
+    execFileSync("git", args, {
+      cwd: join(root, "a"),
+      env: { PATH: process.env.PATH, HOME: root, GIT_CONFIG_NOSYSTEM: "1" },
+    });
+  indexed(root);
+  write(root, file, "{}");
+  git("init", "-q");
+  git("add", "-f", "packages");
+}
+
+test("a committed .codegraph/ deeper in a repo does not stop setup", async (t) => {
+  const run = await setup(t, {
+    arrange: nested,
+    replies: { status: status("complete") },
+  });
+  assert.equal(run.code, 0);
+  assert.match(run.text, /already indexed/);
 });
 
 const gitIndex = (content) => (root) => write(root, "a/.git/index", content);
@@ -242,17 +324,57 @@ test("setup handles a workspace that is one repo", async (t) => {
   assert.match(run.text, /Repos: 1/);
 });
 
-test("setup says why nothing was indexed", async (t) => {
-  const run = await setup(t, { arrange: () => {} });
-  assert.match(run.text, /Nothing was indexed/);
+const empty = [
+  ["without a repo", { arrange: () => {} }, /Nothing was indexed/],
+  [
+    "on Windows",
+    { arrange: (r) => fakeRepo(r, "a"), platform: "win32" },
+    /npx/,
+  ],
+];
+
+for (const [name, options, why] of empty) {
+  test(`setup ${name} says nothing was indexed, not ready`, async (t) => {
+    const run = await setup(t, options);
+    assert.equal(run.code, 0);
+    assert.match(run.text, why);
+    assert.match(run.text, /code-intel: nothing was indexed/);
+    assert.doesNotMatch(run.text, /is ready/);
+  });
+}
+
+test("setup names the exclude lines it adds", async (t) => {
+  const run = await setup(t, { arrange: twoRepos });
+  assert.match(run.text, /api: added \.codegraph\/ to \.git\/info\/exclude;/);
+});
+
+test("a temporary folder that stays is named, not a crash", async (t) => {
+  if (process.platform === "win32" || process.getuid() === 0) return t.skip();
+  let locked;
+  t.after(() => chmodSync(locked, 0o755));
+  const run = await setup(t, {
+    arrange: twoRepos,
+    replies: {
+      init: (args) => {
+        locked = join(args[0].slice("--prefix=".length), "locked");
+        write(locked, "file");
+        chmodSync(locked, 0);
+        return DONE;
+      },
+    },
+  });
+  assert.equal(run.code, 0);
+  assert.match(run.text, /could not remove the temporary folder/);
 });
 
 const shown = [
   /^Tools and licences.*here\):$/m,
   /CodeGraph, @colbymchenry\/codegraph@1\.6\.7: MIT/,
   /\.git\/info\/exclude/,
-  /First index:/,
+  /Download: .*about 300 MB/,
   /Repos: 2/,
+  /^code-intel setup$/m,
+  /code-intel is ready/,
 ];
 
 const serenaShown = [
@@ -299,7 +421,7 @@ const failures = [
         init: { ...DONE, code: 1, output: "a\n\u001b[31mboom\u001b[0m\n" },
       },
     },
-    /api: not indexed: boom$/m,
+    /api: .*not indexed: boom$/m,
     1,
   ],
   ["a slow index", { replies: { init: SLOW } }, /stopped at the time limit/, 1],
@@ -331,6 +453,48 @@ test(
     assert.match(run.text, /\.codegraph is not a real folder/);
   },
 );
+
+const thrown = () => {
+  throw new Error("cannot start");
+};
+
+const oneBad = [
+  ["fails", { ...DONE, code: 1, output: "boom" }, /api: .*not indexed: boom$/m],
+  ["cannot start", thrown, /api: .*not indexed: cannot start$/m],
+];
+
+for (const [name, first, expected] of oneBad) {
+  test(`one repo that ${name} does not stop the others`, async (t) => {
+    const run = await setup(t, {
+      arrange: (root) => {
+        fakeRepo(root, "api");
+        fakeRepo(root, "web");
+      },
+      replies: {
+        init: (args) =>
+          args.at(-1).endsWith("api")
+            ? typeof first === "function"
+              ? first()
+              : first
+            : DONE,
+      },
+    });
+    assert.equal(run.code, 1);
+    assert.match(run.text, expected);
+    assert.match(run.text, /^ {2}web: .*indexing\.\.\. indexed$/m);
+  });
+}
+
+test("Ctrl-C ends the setup and leaves no temporary folder", async (t) => {
+  const run = await setup(t, {
+    arrange: twoRepos,
+    replies: { init: { ...DONE, code: null, stopped: true } },
+  });
+  assert.equal(run.code, 130);
+  assert.match(run.text, /code-intel: stopped/);
+  assert.equal(run.of("status").length, 0);
+  assert.deepEqual(readdirSync(run.temporary), []);
+});
 
 test("setup on Windows prints the index command and starts no npx", async (t) => {
   const run = await setup(t, { arrange: twoRepos, platform: "win32" });
